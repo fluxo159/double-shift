@@ -1,0 +1,7 @@
+.DS_Store
+output/
+reel/
+*.dmg
+*.log
+# Личные заметки рабочей папки
+CODEX.md
