@@ -88,12 +88,11 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         access.spacing = 6
         accessRow = access
 
-        let privacy = label(L("Исправление ошибок отправляет текст в интернет-сервисы только когда вы дважды нажимаете левый Shift. Программа не хранит то, что вы печатаете. Смена раскладки работает без интернета.",
-                              "Spell checking sends text to online services only when you press left Shift twice. The app never stores what you type. Layout conversion works offline."),
-                            secondary: true)
+        let privacy = label(L("Исправление ошибок отправляет исправляемый текст в Яндекс.Спеллер и LanguageTool — только когда вы дважды нажимаете левый Shift. Программа не сохраняет на диск то, что вы печатаете. Смена раскладки работает без интернета.",
+                              "Spell checking sends the text being fixed to Yandex.Speller and LanguageTool — only when you press left Shift twice. The app never saves what you type to disk. Layout conversion works offline."))
         // Обязательные подписи сервисов: шрифт и цвет как у основного текста.
-        let yandex = link(L("Проверка правописания: Яндекс.Спеллер", "Spelling check: Yandex.Speller"),
-                          "http://api.yandex.ru/speller/")
+        // Условия Яндекса требуют именно эту фразу — оставляем её по-русски и в английском интерфейсе.
+        let yandex = link("Проверка правописания: Яндекс.Спеллер", "http://api.yandex.ru/speller/")
         let lt = link(L("Грамматика: LanguageTool", "Grammar: LanguageTool"), "https://languagetool.org")
 
         let login = NSButton(checkboxWithTitle: L("Открывать при входе в систему", "Open at login"),
@@ -198,7 +197,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         b.identifier = NSUserInterfaceItemIdentifier(url)
         b.attributedTitle = NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 13),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .foregroundColor: NSColor.labelColor,
             .underlineStyle: NSUnderlineStyle.single.rawValue,
         ])
         b.setAccessibilityRole(.link)

@@ -34,10 +34,15 @@ enum Speller {
         fixes(text) { completion($0.map { Corrector.apply($0, to: text) }) }
     }
 
+    /// Самый большой текст в одном запросе (LanguageTool принимает до 20 КБ).
+    static let maxBytes = 18_000
+
     private static func findFixes(_ text: String) -> [TextFix]? {
+        guard text.utf8.count <= maxBytes else { return nil }
         let first = yandex(text)
         let yandexFixes = Corrector.nonOverlapping(first ?? [])
-        let second = languageTool(Corrector.apply(yandexFixes, to: text))
+        // LanguageTool просит не больше 20 запросов в минуту: держим запас, иначе только Яндекс
+        let second = allowLanguageTool() ? languageTool(Corrector.apply(yandexFixes, to: text)) : nil
         if first == nil && second == nil { return nil }
         return Corrector.merge(yandexFixes, then: second ?? [])
     }
@@ -45,11 +50,16 @@ enum Speller {
     // MARK: Сервисы
 
     private static func yandex(_ text: String) -> [TextFix]? {
-        struct Match: Decodable { let pos: Int, len: Int, s: [String] }
+        struct Match: Decodable { let pos: Int, len: Int, word: String, s: [String] }
         guard let data = post("https://speller.yandex.net/services/spellservice.json/checkText",
                               ["text": text, "lang": "ru,en", "options": "4"]), // 4 — не трогать ссылки
               let matches = try? JSONDecoder().decode([Match].self, from: data) else { return nil }
-        return matches.compactMap { m in m.s.first.map { TextFix(offset: m.pos, length: m.len, value: $0) } }
+        return matches.compactMap { m in
+            // После эмодзи Яндекс иногда предлагает «то же слово с пробелами» — такие подсказки не нужны
+            guard let v = m.s.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !v.isEmpty, v != m.word else { return nil }
+            return TextFix(offset: m.pos, length: m.len, value: v)
+        }
     }
 
     private static func languageTool(_ text: String) -> [TextFix]? {
@@ -65,6 +75,18 @@ enum Speller {
             guard m.rule.issueType != "style", let v = m.replacements.first?.value else { return nil }
             return TextFix(offset: m.offset, length: m.length, value: v)
         }
+    }
+
+    private static var ltCalls: [TimeInterval] = []
+    private static let ltLock = NSLock()
+
+    private static func allowLanguageTool() -> Bool {
+        ltLock.lock(); defer { ltLock.unlock() }
+        let now = ProcessInfo.processInfo.systemUptime
+        ltCalls.removeAll { now - $0 > 60 }
+        guard ltCalls.count < 15 else { return false }
+        ltCalls.append(now)
+        return true
     }
 
     /// Синхронный POST-запрос формой; nil при любой ошибке.

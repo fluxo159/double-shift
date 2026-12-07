@@ -96,7 +96,8 @@ final class Layouts {
     // MARK: Какие слова переводить
 
     /// Последнее слово переводится всегда; к нему добавляются предыдущие слова,
-    /// пока они выглядят набранными не в той раскладке (как есть — ошибка, после перевода — нормальное слово).
+    /// пока они выглядят набранными не в той раскладке (как есть — ошибка, после перевода — нормальное слово)
+    /// и набраны в ту же сторону, что и последнее (не смешиваем перевод RU→EN и EN→RU в одной фразе).
     func tailToConvert(_ text: String) -> String {
         let chars = Array(text)
         var end = chars.count
@@ -104,23 +105,39 @@ final class Layouts {
         var start = end
         while start > 0, !chars[start - 1].isWhitespace { start -= 1 }
         if start == end { return "" }
+        let dir = direction(of: String(chars[start..<end]))
         while true {
             var k = start
             while k > 0, chars[k - 1].isWhitespace { k -= 1 }
             if k == 0 || k == start { break }
             var m = k
             while m > 0, !chars[m - 1].isWhitespace { m -= 1 }
-            if looksMistyped(String(chars[m..<k])) { start = m } else { break }
+            let word = String(chars[m..<k])
+            if direction(of: word) == dir, looksMistyped(word) { start = m } else { break }
         }
         return String(chars[start...])
     }
 
+    /// Однобуквенные слова: проверка орфографии считает правильной любую букву, поэтому сверяем по списку.
+    private static let oneLetter: [String: Set<String>] = [
+        "en": ["a", "i"],
+        "ru": ["а", "б", "в", "ж", "и", "к", "о", "с", "у", "я"],
+    ]
+
     func looksMistyped(_ word: String) -> Bool {
         guard word.contains(where: { $0.isLetter }) else { return false }
         let dir = direction(of: word)
-        let converted = convert(word, dir)
+        // Слова заглавными проверка орфографии пропускает как сокращения — проверяем строчными
+        let source = word.lowercased()
+        let converted = convert(word, dir).lowercased()
         let (from, to) = dir == .ruToEn ? ("ru", "en") : ("en", "ru")
-        return !Layouts.spelledRight(word, from) && Layouts.spelledRight(converted, to)
+        let letters = source.filter { $0.isLetter }
+        if letters.count == 1 {
+            let target = converted.filter { $0.isLetter }
+            return !(Layouts.oneLetter[from]?.contains(letters) ?? false)
+                && (Layouts.oneLetter[to]?.contains(target) ?? false)
+        }
+        return !Layouts.spelledRight(source, from) && Layouts.spelledRight(converted, to)
     }
 
     static func spelledRight(_ word: String, _ language: String) -> Bool {

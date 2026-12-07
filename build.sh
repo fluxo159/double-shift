@@ -4,12 +4,16 @@
 # ./build.sh --release  — сборка для других людей: output/Double-Shift-<версия>.dmg и SHA256SUMS.txt
 set -eu
 cd "${0:A:h}"
-version=1.0.0
-build=2
+version=1.0.1
+build=3
 app_name="Double Shift"
 exe=DoubleShift
 bundle_id=io.github.fluxo159.doubleshift
 mode="${1:-install}"
+case "$mode" in
+  install|--test|--release) ;;
+  *) echo "Неизвестный параметр: $mode. Можно: без параметров, --test или --release." >&2; exit 2 ;;
+esac
 
 stage=$(mktemp -d /tmp/doubleshift-build.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
@@ -26,6 +30,10 @@ lipo -create "$stage/$exe-arm64" "$stage/$exe-x86_64" -output "$app/Contents/Mac
 if [[ "$mode" == "--test" ]]; then
   "$app/Contents/MacOS/$exe" --selftest
   exit
+fi
+if [[ "$mode" == "--release" ]]; then
+  # Выпуск только после успешной самопроверки
+  "$app/Contents/MacOS/$exe" --selftest >/dev/null || { echo "Самопроверка не прошла — выпуск остановлен." >&2; exit 1; }
 fi
 
 # Иконка из Assets/AppIcon.png

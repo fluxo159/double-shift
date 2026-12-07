@@ -1,15 +1,22 @@
-# Double Shift 1.0.0
+# Double Shift 1.0.1
 
-**Press Shift twice to fix the keyboard layout or typos — in any app.**
+**Safer and more accurate, after a full QA pass.**
 
-- **Right Shift twice:** text typed in the wrong layout is converted (Russian ↔ English) and the layout switches.
-- **Left Shift twice:** spelling is fixed — the whole text when the cursor is at the end, one word (with context) when you move back to it, or a selection.
-- **Again right after:** undo.
-- Welcome window with a step-by-step permission guide, in English and Russian.
-- Password fields are skipped. Nothing you type is stored.
+- If you switch to another app or field while a spelling check is running, nothing is typed there.
+- The keyboard is never slowed down: keystrokes are handled on a separate thread, even when another app hangs.
+- Spelling after an emoji no longer adds extra spaces.
+- Layout conversion handles one-letter words (`z gjqle ljvjq` → `я пойду домой`) and words in capitals, never mixes directions in one phrase, and undo restores exactly the original text.
+- In code editors (VS Code and others), right Shift with no selection no longer duplicates the line.
+- The clipboard is restored right after copying, and something you copy yourself in the meantime is kept.
+- Size limits for text sent to the services; LanguageTool requests are rate-limited.
+- If only part of the fixes could be applied, that part can still be undone.
+- Shift+click no longer counts as a Shift tap; remembered typing is forgotten after two minutes of inactivity.
+- Clearer privacy notes and install steps for macOS 13–14.
 
-Download **Double-Shift-1.0.0.dmg**, open it, and drag Double Shift into Applications. The app is signed ad hoc and not notarized by Apple: on first launch use **System Settings → Privacy & Security → Open Anyway**, then allow **Accessibility** access. Details in the README.
+**Updating from 1.0.0:** replace the app in Applications, then in System Settings → Privacy & Security → Accessibility remove Double Shift with **−** and turn the new one on (the app is not notarized, so macOS asks again).
 
-Requires macOS 13+, Apple Silicon or Intel (universal). Tested on macOS 27.2 on Apple Silicon; the Intel build passed its self-test under Rosetta. Spelling uses the free Yandex.Speller and LanguageTool services and needs internet; layout conversion works offline. The DMG checksum is in `SHA256SUMS.txt`.
+Download **Double-Shift-1.0.1.dmg**, open it, and drag Double Shift into Applications. First launch: System Settings → Privacy & Security → **Open Anyway**, then allow **Accessibility**. Details in the README.
 
-Spelling check: Yandex.Speller (http://api.yandex.ru/speller/). Grammar: LanguageTool (https://languagetool.org).
+Requires macOS 13+, Apple Silicon or Intel (universal). Tested on macOS 27.2 (Apple Silicon); the Intel build passed its self-test under Rosetta. The DMG checksum is in `SHA256SUMS.txt`.
+
+Проверка правописания: Яндекс.Спеллер (http://api.yandex.ru/speller/). Grammar: LanguageTool (https://languagetool.org).

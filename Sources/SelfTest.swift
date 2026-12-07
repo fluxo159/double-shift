@@ -19,6 +19,22 @@ enum SelfTest {
         check("хвост: с пробелом", l.tailToConvert("hello ghbdtn "), "ghbdtn ")
         check("хвост: англ. в рус.", l.tailToConvert("купи ьшдл"), "ьшдл")
 
+        // Найдено на QA 07.12
+        check("хвост: однобуквенные слова", l.tailToConvert("z gjqle ljvjq"), "z gjqle ljvjq")
+        check("хвост: и / в", l.tailToConvert("ghbdtn b gjrf"), "ghbdtn b gjrf")
+        check("хвост: заглавными", l.tailToConvert("GHBDTN VBH"), "GHBDTN VBH")
+        check("хвост: не смешивать направления", l.tailToConvert("ьшдл ghbdtn"), "ghbdtn")
+        check("хвост: правильная буква a", l.tailToConvert("a ghbdtn"), "ghbdtn")
+        let ins = Corrector.merge([TextFix(offset: 11, length: 4, value: "дела")], then: [TextFix(offset: 11, length: 0, value: "твои ")])
+        check("вставка перед правкой Яндекса", Corrector.apply(ins, to: "привет как дила"), "привет как твои дела")
+        check("правка за концом текста", String(Corrector.reverse([TextFix(offset: 2, length: 5, value: "X")], in: "abc").count), "0")
+        let long = String(repeating: "слово ", count: 800) + "последний абзац\n\n"
+        let pl = Corrector.plan(text: long, selection: NSRange(location: (long as NSString).length, length: 0))
+        check("длинный текст: последний непустой абзац",
+              pl.map { (long as NSString).substring(with: $0.target).contains("последний абзац") ? "да" : "нет" } ?? "нет", "да")
+        let big = String(repeating: "a", count: 5000)
+        check("слишком большое выделение", Corrector.plan(text: big, selection: NSRange(location: 0, length: 5000)) == nil ? "нет" : "есть", "нет")
+
         // Логика правок без сети
         let m1 = Corrector.merge([TextFix(offset: 11, length: 4, value: "дела")], then: [TextFix(offset: 0, length: 6, value: "Привет")])
         check("слияние", Corrector.apply(m1, to: "привет как дила"), "Привет как дела")
@@ -48,6 +64,7 @@ enum SelfTest {
         }
 
         let samples = [
+            ("😀 как дила", "😀 как дела"),
             ("Как дила", "Как дела"),
             ("завтро я пайду на роботу если ни забуду", "Завтра я пойду на работу если не забуду"),
             ("я сиводня купил хлеп. мне нравица эта ида", "Я сегодня купил хлеб. Мне нравится эта еда"),

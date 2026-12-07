@@ -110,28 +110,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return FocusedField.focusedIsSecure()
     }
 
+    /// Программа, которая была впереди в момент нажатия: если человек переключился, ничего не печатаем.
+    private var frontPID: pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+
+    /// Подстроить набранный текст после нашей печати. Если человек успел напечатать что-то ещё,
+    /// буфер уже не совпадает с экраном — тогда просто забываем его.
+    private func updateBuffer(expected snapshot: String, _ change: () -> Void) {
+        if watcher.buffer == snapshot { change() } else { watcher.reset() }
+    }
+
     // MARK: Правый Shift ×2 — другая раскладка
 
     private func switchLayout() {
         guard !busy, !inSecureField else { return }
         guard let layouts = Layouts() else { NSSound.beep(); return }
+        let snapshot = watcher.buffer
 
-        // Повторное нажатие сразу после перевода — вернуть как было.
-        let tail: String
-        if let last = watcher.lastConverted, watcher.buffer.hasSuffix(last) {
-            tail = last
-        } else {
-            tail = layouts.tailToConvert(watcher.buffer)
+        // Повторное нажатие сразу после перевода — вернуть исходный текст.
+        if let last = watcher.lastConverted, snapshot.hasSuffix(last.converted) {
+            busy = true
+            Typer.replaceTail(old: last.converted, new: last.original) { [self] in
+                updateBuffer(expected: snapshot) {
+                    watcher.buffer = String(snapshot.dropLast(last.converted.count)) + last.original
+                    watcher.lastConverted = nil
+                }
+                layouts.select(after: layouts.direction(of: last.converted))
+                busy = false
+            }
+            return
         }
 
+        let tail = layouts.tailToConvert(snapshot)
         if !tail.isEmpty {
             let dir = layouts.direction(of: tail)
             let converted = layouts.convert(tail, dir)
             busy = true
             Typer.replaceTail(old: tail, new: converted) { [self] in
-                watcher.buffer = String(watcher.buffer.dropLast(tail.count)) + converted
-                watcher.lastConverted = converted
-                watcher.lastFix = nil
+                updateBuffer(expected: snapshot) {
+                    watcher.buffer = String(snapshot.dropLast(tail.count)) + converted
+                    watcher.lastConverted = (tail, converted)
+                    watcher.lastFix = nil
+                }
                 layouts.select(after: dir)
                 busy = false
             }
@@ -140,13 +159,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Набранного текста нет: переводим выделенное, а если ничего не выделено — слово слева от курсора.
         busy = true
-        Typer.copySelection(selectWord: true) { [self] text, saved in
-            guard let text else { busy = false; NSSound.beep(); return }
+        let pid = frontPID
+        let noSelection = FocusedField.current().map { $0.selection.length == 0 } ?? false
+        Typer.copySelection(selectWord: true, noSelection: noSelection) { [self] text in
+            guard let text, text.count <= Corrector.maxSelection, frontPID == pid else {
+                busy = false; NSSound.beep(); return
+            }
             let dir = layouts.direction(of: text)
             let converted = layouts.convert(text, dir)
-            Typer.paste(converted, restoring: saved) { [self] in
+            Typer.paste(converted) { [self] in
+                // Курсор стоит после вставленного текста — повтор вернёт как было.
                 watcher.buffer = converted
-                watcher.lastConverted = converted
+                watcher.lastConverted = (text, converted)
                 watcher.lastFix = nil
                 layouts.select(after: dir)
                 busy = false
@@ -187,25 +211,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fieldUndo = nil
 
         guard let plan = Corrector.plan(text: field.text, selection: field.selection) else {
-            NSSound.beep() // курсор не у слова
+            NSSound.beep() // курсор не у слова или выделено слишком много
             finish()
             return
         }
         let context = (field.text as NSString).substring(with: plan.context)
         Speller.fixes(context) { [self] found in
             guard let found else { NSSound.beep(); finish(); return }
-            let fixes = Corrector.relevant(found, for: plan)
-            // Пока ждали ответ, текст могли изменить — тогда ничего не трогаем.
-            guard !fixes.isEmpty, FocusedField.read(field.element)?.text == field.text else { finish(); return }
-            let expected = Corrector.apply(fixes, to: field.text)
-            let undo = FieldUndo(element: field.element, text: expected,
-                                 fixes: Corrector.reverse(fixes, in: field.text), caret: field.caret)
-            let caret = Corrector.caret(field.caret, after: fixes)
+            let length = (field.text as NSString).length
+            let fixes = Corrector.valid(Corrector.relevant(found, for: plan), length: length)
+            // Пока ждали ответ, человек мог уйти в другое поле или изменить текст — тогда ничего не трогаем.
+            guard !fixes.isEmpty, field.isStillFocused, FocusedField.read(field.element)?.text == field.text
+            else { finish(); return }
             Typer.run { [self] in
-                let result = field.applyNow(fixes, caret: caret)
+                let (result, applied) = field.applyNow(fixes, caret: field.caret)
                 DispatchQueue.main.async { [self] in
                     watcher.reset()
-                    if result == expected { fieldUndo = undo } else if result == nil { NSSound.beep() }
+                    // Отмена — для тех правок, что действительно применились (даже если не все).
+                    if !applied.isEmpty, let result {
+                        fieldUndo = FieldUndo(element: field.element, text: result,
+                                              fixes: Corrector.reverse(applied, in: field.text),
+                                              caret: Corrector.caret(field.caret, after: applied))
+                    }
+                    if applied.count < fixes.count { NSSound.beep() }
                     finish()
                 }
             }
@@ -215,45 +243,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Запасной способ для приложений, которые не показывают текст поля:
     /// набранное подряд (стирается и печатается заново) или выделенное (через буфер обмена).
     private func fixTyped(finish: @escaping () -> Void) {
+        let snapshot = watcher.buffer
+        let pid = frontPID
         // Повторное нажатие сразу после исправления — вернуть текст как был.
-        if let last = watcher.lastFix, watcher.buffer.hasSuffix(last.fixed) {
+        if let last = watcher.lastFix, snapshot.hasSuffix(last.fixed) {
             Typer.replaceTail(old: last.fixed, new: last.original) { [self] in
-                watcher.buffer = String(watcher.buffer.dropLast(last.fixed.count)) + last.original
-                watcher.lastFix = nil
+                updateBuffer(expected: snapshot) {
+                    watcher.buffer = String(snapshot.dropLast(last.fixed.count)) + last.original
+                    watcher.lastFix = nil
+                }
                 finish()
             }
             return
         }
 
-        let typed = watcher.buffer
-        if !typed.trimmingCharacters(in: .whitespaces).isEmpty {
-            Speller.fix(typed) { [self] fixed in
-                // Пока ждали ответ, человек мог продолжить печатать — тогда ничего не трогаем.
-                guard let fixed, watcher.buffer == typed else { if fixed == nil { NSSound.beep() }; finish(); return }
-                guard fixed != typed else { finish(); return }
-                Typer.replaceTail(old: typed, new: fixed) { [self] in
-                    watcher.buffer = fixed
-                    watcher.lastConverted = nil
-                    watcher.lastFix = (typed, fixed)
+        if !snapshot.trimmingCharacters(in: .whitespaces).isEmpty {
+            Speller.fix(snapshot) { [self] fixed in
+                // Пока ждали ответ, человек мог продолжить печатать или уйти в другую программу.
+                guard let fixed, watcher.buffer == snapshot, frontPID == pid else {
+                    if fixed == nil { NSSound.beep() }
+                    finish(); return
+                }
+                guard fixed != snapshot else { finish(); return }
+                Typer.replaceTail(old: snapshot, new: fixed) { [self] in
+                    updateBuffer(expected: snapshot) {
+                        watcher.buffer = fixed
+                        watcher.lastConverted = nil
+                        watcher.lastFix = (snapshot, fixed)
+                    }
                     finish()
                 }
             }
             return
         }
 
-        Typer.copySelection(selectWord: false) { [self] text, saved in
-            guard let text, text.count <= 10_000 else {
-                if text != nil { Typer.restore(NSPasteboard.general, saved) }
-                NSSound.beep(); finish(); return
-            }
+        Typer.copySelection(selectWord: false) { [self] text in
+            guard let text, text.count <= Corrector.maxSelection else { NSSound.beep(); finish(); return }
             Speller.fix(text) { [self] fixed in
-                guard let fixed, fixed != text else {
-                    if fixed == nil { NSSound.beep() }
-                    Typer.restore(NSPasteboard.general, saved) // ошибок нет — текст не трогаем
-                    finish()
-                    return
-                }
-                Typer.paste(fixed, restoring: saved) { [self] in
+                guard let fixed else { NSSound.beep(); finish(); return }
+                // Ошибок нет или человек ушёл в другую программу — текст не трогаем.
+                guard fixed != text, frontPID == pid else { finish(); return }
+                Typer.paste(fixed) { [self] in
                     // Курсор стоит после вставленного текста — его можно вернуть так же, как набранный.
                     watcher.buffer = fixed
                     watcher.lastConverted = nil

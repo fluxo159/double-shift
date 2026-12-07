@@ -43,21 +43,23 @@ enum Typer {
 
     // MARK: Работа с выделенным текстом через буфер обмена
 
-    /// Копирует выделение. Если ничего не выделено и `selectWord` — сначала выделяет слово слева от курсора.
-    /// Отдаёт текст и прежнее содержимое буфера обмена, чтобы потом вернуть его.
-    static func copySelection(selectWord: Bool, done: @escaping (String?, [[NSPasteboard.PasteboardType: Data]]) -> Void) {
+    /// Копирует выделение и сразу возвращает буфер обмена как было (текст держим в памяти).
+    /// Если ничего не выделено и `selectWord` — выделяет слово слева от курсора и копирует его.
+    /// `noSelection`: система уже знает, что выделения нет (тогда первое копирование пропускаем —
+    /// редакторы кода по Cmd+C без выделения копируют всю строку).
+    static func copySelection(selectWord: Bool, noSelection: Bool = false, done: @escaping (String?) -> Void) {
         let pb = NSPasteboard.general
         let saved = snapshot(pb)
         queue.async {
-            var text = copy(pb)
+            var text = noSelection ? nil : copy(pb)
             if text == nil, selectWord {
                 post(123, flags: [.maskAlternate, .maskShift]) // Option+Shift+←
                 usleep(50_000)
                 text = copy(pb)
             }
             DispatchQueue.main.async {
-                if text == nil { restore(pb, saved) }
-                done(text, saved)
+                restore(pb, saved)
+                done(text)
             }
         }
     }
@@ -72,19 +74,22 @@ enum Typer {
         return nil
     }
 
-    /// Вставляет текст вместо выделения и возвращает прежний буфер обмена.
-    static func paste(_ text: String, restoring saved: [[NSPasteboard.PasteboardType: Data]], done: @escaping () -> Void) {
+    /// Вставляет текст вместо выделения через буфер обмена и возвращает прежнее содержимое.
+    /// Если за это время человек сам что-то скопировал — его копию не трогаем.
+    static func paste(_ text: String, done: @escaping () -> Void) {
         let pb = NSPasteboard.general
+        let saved = snapshot(pb)
         pb.clearContents()
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         item.setData(Data(), forType: transient)
         pb.writeObjects([item])
+        let ours = pb.changeCount
         queue.async {
             post(9, flags: .maskCommand) // Cmd+V
-            usleep(400_000)
+            usleep(800_000) // медленным программам нужно время, чтобы забрать текст
             DispatchQueue.main.async {
-                restore(pb, saved)
+                if pb.changeCount == ours { restore(pb, saved) }
                 done()
             }
         }
@@ -98,7 +103,7 @@ enum Typer {
         }
     }
 
-    static func restore(_ pb: NSPasteboard, _ saved: [[NSPasteboard.PasteboardType: Data]]) {
+    private static func restore(_ pb: NSPasteboard, _ saved: [[NSPasteboard.PasteboardType: Data]]) {
         pb.clearContents()
         guard !saved.isEmpty else { return }
         pb.writeObjects(saved.map { dict in

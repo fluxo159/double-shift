@@ -19,12 +19,21 @@ enum Corrector {
         let length = ns.length
         guard length > 0 else { return nil }
         if selection.length > 0, selection.location + selection.length <= length {
+            // Слишком большое выделение не отправляем (лимиты сервисов)
+            guard selection.length <= maxSelection else { return nil }
             return Plan(target: selection, context: paragraphs(ns, around: selection), whole: false)
         }
         let cursor = min(max(selection.location, 0), length)
         if ns.substring(from: cursor).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let all = NSRange(location: 0, length: length)
-            let range = length <= 4000 ? all : ns.paragraphRange(for: NSRange(location: max(cursor - 1, 0), length: 0))
+            if length <= maxWhole {
+                let all = NSRange(location: 0, length: length)
+                return Plan(target: all, context: all, whole: true)
+            }
+            // Длинный текст: последний непустой абзац (не больше ~3000 символов)
+            var last = cursor - 1
+            while last > 0, let s = Unicode.Scalar(ns.character(at: last)),
+                  CharacterSet.whitespacesAndNewlines.contains(s) { last -= 1 }
+            let range = paragraphs(ns, around: NSRange(location: max(last, 0), length: 0))
             return Plan(target: range, context: range, whole: true)
         }
         guard let word = wordRange(ns, at: cursor) else { return nil }
@@ -41,6 +50,11 @@ enum Corrector {
         while end < ns.length, isWord(ns.character(at: end)) { end += 1 }
         return start == end ? nil : NSRange(location: start, length: end - start)
     }
+
+    /// Весь текст исправляется целиком, если он не длиннее этого (символов UTF-16).
+    static let maxWhole = 4000
+    /// Самое большое выделение, которое отправляется на проверку.
+    static let maxSelection = 4000
 
     /// Абзац вокруг участка, не длиннее ~3000 символов.
     private static func paragraphs(_ ns: NSString, around r: NSRange) -> NSRange {
@@ -64,6 +78,11 @@ enum Corrector {
     }
 
     // MARK: Работа со списком правок
+
+    /// Только правки, которые целиком лежат внутри текста этой длины (защита от странного ответа сервиса).
+    static func valid(_ fixes: [TextFix], length: Int) -> [TextFix] {
+        fixes.filter { $0.offset >= 0 && $0.length >= 0 && $0.end <= length }
+    }
 
     static func nonOverlapping(_ fixes: [TextFix]) -> [TextFix] {
         var out: [TextFix] = []
@@ -92,6 +111,11 @@ enum Corrector {
             for (i, y) in first.enumerated() {
                 let newStart = y.offset + delta
                 let newEnd = newStart + y.value.utf16.count
+                if f.length == 0, f.offset == newStart {
+                    // Вставка прямо перед словом, которое исправил Яндекс: приклеиваем к его правке
+                    merged[i].value = f.value + merged[i].value
+                    continue outer
+                }
                 if f.end <= newStart { break }
                 if f.offset >= newStart, f.end <= newEnd {
                     // Правка внутри слова, которое уже исправил Яндекс (например, заглавная буква).
@@ -112,7 +136,7 @@ enum Corrector {
     static func reverse(_ fixes: [TextFix], in original: String) -> [TextFix] {
         let ns = original as NSString
         var delta = 0
-        return nonOverlapping(fixes).map { f in
+        return nonOverlapping(valid(fixes, length: ns.length)).map { f in
             let newLength = f.value.utf16.count
             let back = TextFix(offset: f.offset + delta, length: newLength,
                                value: ns.substring(with: NSRange(location: f.offset, length: f.length)))
