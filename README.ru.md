@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/demo.mp4"><img src="docs/images/demo.png" alt="Проблема, как обычно, и с Двойным Shift: текст не в той раскладке исправлен двумя нажатиями Shift" width="720"></a>
-  <br><sub>Нажмите, чтобы посмотреть ролик на 25 секунд.</sub>
+  <img src="docs/images/demo.gif" alt="Ролик: текст не в той раскладке и ошибки исправляются двумя нажатиями Shift" width="360">
+  <br><sub><a href="https://github.com/fluxo159/double-shift/releases/download/v1.0.0/Double-Shift-demo.mp4">Смотреть ролик в полном качестве (MP4, 25 с)</a></sub>
 </p>
 
 Маленькая программа в строке меню для тех, кто печатает **по-русски и по-английски**.

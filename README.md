@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/demo.mp4"><img src="docs/images/demo.png" alt="Problem, the usual way, and Double Shift: wrong-layout text fixed with two presses of Shift" width="720"></a>
-  <br><sub>Click to watch the 25-second demo.</sub>
+  <img src="docs/images/demo.gif" alt="Demo: wrong-layout text and typos fixed with two presses of Shift" width="360">
+  <br><sub><a href="https://github.com/fluxo159/double-shift/releases/download/v1.0.0/Double-Shift-demo.mp4">Watch the video with full quality (MP4, 25 s)</a></sub>
 </p>
 
 A tiny menu bar app for people who type in **Russian and English**.
