@@ -77,3 +77,7 @@ Needs the Xcode Command Line Tools (`xcode-select --install`).
 ```
 
 Swift and AppKit only, no third-party packages. Main parts: `KeyWatcher` (double Shift and recently typed text), `Layouts` (layout tables from the system), `FocusedField` (reads the text field through Accessibility), `Corrector` (what to fix, undo), `Speller` (the two services).
+
+## License
+
+[MIT](LICENSE). The Yandex.Speller and LanguageTool services have their own terms.
